@@ -28,6 +28,7 @@ module "object_lock_config_provided" {
 // Apply the object lock configuration if it is provided.
 resource "aws_s3_bucket_object_lock_configuration" "this" {
   count  = module.object_lock_config_provided.one_if_provided
+  region = local.region
   bucket = aws_s3_bucket.this.id
   rule {
     default_retention {
@@ -181,13 +182,19 @@ data "aws_iam_policy_document" "this" {
       }
     }
 
-    // Trigger this deny if the header is provided AND
-    // Its value doesn't match the expected one
+    // Trigger this deny if the encryption header is provided (NOT NULL) AND
     condition {
-      test     = "StringNotEqualsIfProvided"
+      test     = "Null"
+      variable = "s3:x-amz-server-side-encryption"
+      values   = ["false"]
+    }
+
+    // It's not using the right type of encryption
+    condition {
+      test     = "StringNotEquals"
       variable = "s3:x-amz-server-side-encryption"
       values = [
-        var.encryption_algorithm,
+        var.encryption_algorithm
       ]
     }
   }

@@ -84,6 +84,10 @@ variable "create_new_kms_key" {
   default     = false
   nullable    = false
   validation {
+    condition     = !var.create_new_kms_key ? true : var.encryption_algorithm != "AES256"
+    error_message = "You cannot create a new KMS key if the `AES256` encryption algorithm is being used."
+  }
+  validation {
     condition     = !var.create_new_kms_key ? true : !module.kms_key_arn_provided.provided
     error_message = "You cannot create a new KMS key if a KMS key ARN is already provided."
   }
@@ -182,6 +186,12 @@ variable "object_lock_config" {
   })
   default  = null
   nullable = true
+
+  // Ensure versioning is enabled if object lock is configured
+  validation {
+    condition     = var.object_lock_config == null ? true : var.versioned
+    error_message = "Object Lock cannot be enabled if versioning is not enabled."
+  }
 
   // Ensure that exactly one of days or years is specified for default retention.
   validation {

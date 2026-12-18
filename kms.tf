@@ -60,7 +60,7 @@ locals {
       // Otherwise, if a replica KMS key is created, use its ARN.
       length(aws_kms_replica_key.this) > 0 ? aws_kms_replica_key.this[0].arn : (
         // If neither, use the provided KMS key ARN or default to "aws/s3".
-        var.kms_key_arn != null ? var.kms_key_arn : "aws/s3"
+        var.kms_key_arn != null ? var.kms_key_arn : "alias/aws/s3"
       )
     )
   ) : null
@@ -75,6 +75,7 @@ resource "aws_kms_alias" "this" {
 
 data "aws_kms_key" "this" {
   count  = local.uses_kms ? 1 : 0
+  region = local.region
   key_id = local.used_kms_key_identifier
 }
 
