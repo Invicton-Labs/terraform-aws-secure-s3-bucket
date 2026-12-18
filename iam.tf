@@ -1,14 +1,57 @@
 data "aws_iam_policy_document" "write" {
-  // If we used a KMS key for the bucket, grant permissions on it
+  // If we used a customer-managed KMS key for the bucket, grant permissions on it
   dynamic "statement" {
-    for_each = local.used_kms_key_arn != null ? [1] : []
+    for_each = local.uses_customer_managed_kms ? [null] : []
     content {
       actions = [
-        "kms:GenerateDataKey"
+        "kms:GenerateDataKey",
+        // Required for multi-part SSE-KMS uploads
+        "kms:Decrypt",
       ]
       resources = [
         local.used_kms_key_arn
       ]
+    }
+  }
+
+  // If we use AWS managed keys, we have to restrict the resource using conditions instead
+  dynamic "statement" {
+    for_each = local.uses_aws_managed_kms ? [null] : []
+    content {
+      actions = [
+        "kms:GenerateDataKey",
+        // Required for multi-part SSE-KMS uploads
+        "kms:Decrypt",
+      ]
+      // Limit it on a KMS key in this partition, region, and account
+      resources = [
+        "arn:${data.aws_partition.current.partition}:kms:${local.region}:${data.aws_caller_identity.current.account_id}:key/*",
+      ]
+      // Ensure only the correct alias is used
+      condition {
+        test     = "ForAnyValue:StringEquals"
+        variable = "kms:ResourceAliases"
+        values = [
+          "alias/aws/s3",
+        ]
+      }
+      // Ensure it's accessed via the S3 service in the right region
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values = [
+          "s3.${local.region}.${data.aws_partition.current.dns_suffix}",
+        ]
+      }
+      // Ensure it's being used for the correct bucket
+      condition {
+        test     = "ArnLike"
+        variable = "kms:EncryptionContext:aws:s3:arn"
+        values = [
+          aws_s3_bucket.this.arn,
+          "${aws_s3_bucket.this.arn}/*",
+        ]
+      }
     }
   }
 

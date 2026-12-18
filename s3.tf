@@ -118,7 +118,7 @@ locals {
   // We have to do special things to allow CloudTrail digests to be written, since they
   // refuse to use KMS keys.
   // https://docs.aws.amazon.com/awscloudtrail/latest/userguide/encrypting-cloudtrail-log-files-with-aws-kms.html
-  allow_cloudtrail_digest = var.force_allow_cloudtrail_digest && local.used_kms_key_arn != null
+  allow_cloudtrail_digest = var.force_allow_cloudtrail_digest && local.uses_kms
 }
 
 // Create a bucket policy that requires all uploaded objects to be encrypted
