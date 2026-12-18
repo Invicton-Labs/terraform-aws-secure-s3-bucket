@@ -53,17 +53,23 @@ resource "aws_kms_replica_key" "this" {
 locals {
   // If the encryption algorithm is not AES256, then KMS is used.
   uses_kms = var.encryption_algorithm != "AES256"
-  // If KMS is used, figure out which key is being used
-  used_kms_key_identifier = local.uses_kms ? (
+  // Whether it uses a customer-managed KMS key.
+  uses_customer_managed_kms = local.uses_kms && (
+    var.create_new_kms_key ||
+    var.create_replica_kms_key ||
+    var.kms_key_arn != null
+  )
+  // Whether it uses an AWS-managed KMS key.
+  uses_aws_managed_kms = local.uses_kms && !local.uses_customer_managed_kms
+
+  // If customer-managed KMS is used, figure out which key is being used
+  used_kms_key_arn = !local.uses_customer_managed_kms ? null : (
     // If a new KMS key is created, use its ARN.
-    length(aws_kms_key.this) > 0 ? aws_kms_key.this[0].arn : (
+    var.create_new_kms_key ? aws_kms_key.this[0].arn : (
       // Otherwise, if a replica KMS key is created, use its ARN.
-      length(aws_kms_replica_key.this) > 0 ? aws_kms_replica_key.this[0].arn : (
-        // If neither, use the provided KMS key ARN or default to "aws/s3".
-        var.kms_key_arn != null ? var.kms_key_arn : "alias/aws/s3"
-      )
+      var.create_replica_kms_key ? aws_kms_replica_key.this[0].arn : var.kms_key_arn
     )
-  ) : null
+  )
 }
 
 resource "aws_kms_alias" "this" {
@@ -71,15 +77,4 @@ resource "aws_kms_alias" "this" {
   region        = local.region
   name          = "alias/s3/${aws_s3_bucket.this.bucket}"
   target_key_id = length(aws_kms_key.this) > 0 ? aws_kms_key.this[0].arn : aws_kms_replica_key.this[0].arn
-}
-
-data "aws_kms_key" "this" {
-  count  = local.uses_kms ? 1 : 0
-  region = local.region
-  key_id = local.used_kms_key_identifier
-}
-
-locals {
-  used_kms_key_id  = length(data.aws_kms_key.this) > 0 ? data.aws_kms_key.this[0].id : null
-  used_kms_key_arn = length(data.aws_kms_key.this) > 0 ? data.aws_kms_key.this[0].arn : null
 }

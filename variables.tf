@@ -70,6 +70,10 @@ variable "kms_key_arn" {
   type        = string
   default     = null
   nullable    = true
+  validation {
+    condition     = var.kms_key_arn == null ? true : var.encryption_algorithm != "AES256"
+    error_message = "You cannot provide a KMS key ARN if the `AES256` encryption algorithm is being used."
+  }
 }
 
 module "kms_key_arn_provided" {
@@ -98,6 +102,10 @@ variable "create_replica_kms_key" {
   type        = bool
   default     = false
   nullable    = false
+  validation {
+    condition     = !var.create_replica_kms_key ? true : var.encryption_algorithm != "AES256"
+    error_message = "You cannot create a replica KMS key if the `AES256` encryption algorithm is being used."
+  }
   validation {
     condition     = !var.create_replica_kms_key ? true : module.kms_key_arn_provided.provided
     error_message = "You cannot create a replica KMS key if `kms_key_arn` is not provided."

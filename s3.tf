@@ -30,6 +30,8 @@ resource "aws_s3_bucket_object_lock_configuration" "this" {
   count  = module.object_lock_config_provided.one_if_provided
   region = local.region
   bucket = aws_s3_bucket.this.id
+  // Ensure versioning is enabled before applying object lock configuration.
+  depends_on = [aws_s3_bucket_versioning.this]
   rule {
     default_retention {
       mode  = var.object_lock_config.default_retention.mode
@@ -84,7 +86,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
     blocked_encryption_types = var.allow_sse_c ? ["NONE"] : ["SSE-C"]
     apply_server_side_encryption_by_default {
       sse_algorithm     = var.encryption_algorithm
-      kms_master_key_id = local.uses_kms ? local.used_kms_key_id : null
+      kms_master_key_id = local.used_kms_key_arn
     }
   }
 }
@@ -246,7 +248,7 @@ data "aws_iam_policy_document" "this" {
 
   // If we're using KMS, then ensure that if a KMS key is provided, it matches the default
   dynamic "statement" {
-    for_each = local.uses_kms ? [null] : []
+    for_each = local.uses_customer_managed_kms ? [null] : []
     content {
       sid    = "DenyIncorrectKmsKeyId"
       effect = "Deny"
@@ -276,9 +278,36 @@ data "aws_iam_policy_document" "this" {
         test     = "StringNotEqualsIfExists"
         variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
         values = [
-          // Allow either the ARN or the ID
           local.used_kms_key_arn,
-          local.used_kms_key_id,
+        ]
+      }
+    }
+  }
+
+  // If using KMS, explicitly deny specifying a KMS key when in AWS managed mode
+  dynamic "statement" {
+    for_each = local.uses_aws_managed_kms ? [null] : []
+
+    content {
+      sid    = "DenyExplicitKmsKeyInAwsManagedMode"
+      effect = "Deny"
+      actions = [
+        "s3:PutObject",
+      ]
+      resources = [
+        "${aws_s3_bucket.this.arn}/*",
+      ]
+      principals {
+        type = "*"
+        identifiers = [
+          "*",
+        ]
+      }
+      condition {
+        test     = "Null"
+        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+        values = [
+          "false",
         ]
       }
     }
