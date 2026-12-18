@@ -34,9 +34,12 @@ resource "aws_s3_bucket_object_lock_configuration" "this" {
       mode  = var.object_lock_config.default_retention.mode
       days  = var.object_lock_config.default_retention.days
       years = var.object_lock_config.default_retention.years
-      default_event_hold {
-        days  = var.object_lock_config.default_retention.default_event_hold.days
-        years = var.object_lock_config.default_retention.default_event_hold.years
+      dynamic "default_event_hold" {
+        for_each = var.object_lock_config.default_retention.default_event_hold != null ? [var.object_lock_config.default_retention.default_event_hold] : []
+        content {
+          days  = default_event_hold.value.days
+          years = default_event_hold.value.years
+        }
       }
     }
   }
@@ -80,7 +83,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
     blocked_encryption_types = var.allow_sse_c ? ["NONE"] : ["SSE-C"]
     apply_server_side_encryption_by_default {
       sse_algorithm     = var.encryption_algorithm
-      kms_master_key_id = local.uses_kms ? local.used_kms_key_arn : null
+      kms_master_key_id = local.uses_kms ? local.used_kms_key_id : null
     }
   }
 }
@@ -217,12 +220,18 @@ data "aws_iam_policy_document" "this" {
       ]
 
       // Trigger this deny if the encryption header is provided (NOT NULL) AND
+      condition {
+        test     = "Null"
+        variable = "s3:x-amz-server-side-encryption"
+        values   = ["false"]
+      }
+
       // It's not using the right type of encryption
       condition {
-        test     = "StringNotEqualsIfExists"
+        test     = "StringNotEquals"
         variable = "s3:x-amz-server-side-encryption"
         values = [
-          var.encryption_algorithm,
+          var.encryption_algorithm
         ]
       }
     }
@@ -230,7 +239,7 @@ data "aws_iam_policy_document" "this" {
 
   // If we're using KMS, then ensure that if a KMS key is provided, it matches the default
   dynamic "statement" {
-    for_each = local.uses_kms ? [local.used_kms_key_arn] : []
+    for_each = local.uses_kms ? [null] : []
     content {
       sid    = "DenyIncorrectKmsKeyId"
       effect = "Deny"
@@ -260,7 +269,9 @@ data "aws_iam_policy_document" "this" {
         test     = "StringNotEqualsIfExists"
         variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
         values = [
-          statement.value
+          // Allow either the ARN or the ID
+          local.used_kms_key_arn,
+          local.used_kms_key_id,
         ]
       }
     }
@@ -268,7 +279,7 @@ data "aws_iam_policy_document" "this" {
 
   // Deny HTTP (require HTTPS)
   statement {
-    sid    = "DenyHTTP"
+    sid    = "DenyInsecureTransport"
     effect = "Deny"
     principals {
       type = "*"

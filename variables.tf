@@ -51,18 +51,18 @@ variable "allow_sse_c" {
   type        = bool
   default     = false
   nullable    = false
+  validation {
+    condition     = !var.allow_sse_c ? true : var.encryption_algorithm == "AES256"
+    error_message = "SSE-C can only be allowed if the encryption algorithm is AES256."
+  }
 }
 
 variable "encryption_algorithm" {
-  description = "The server-side encryption algorithm to use for this bucket. Valid values are `AES256`, `aws:kms`, and `aws:kms:dsse`."
+  description = "The server-side encryption algorithm to use for this bucket."
   type        = string
   default     = "AES256"
   nullable    = false
-  validation {
-    // Ensure that if AES256 is used, no KMS key is being created or provided.
-    condition     = var.encryption_algorithm != "AES256" ? true : !(var.create_new_kms_key || module.kms_key_arn_provided.provided)
-    error_message = "Invalid encryption algorithm. Valid values are `AES256`, `aws:kms`, and `aws:kms:dsse`."
-  }
+  // We don't explicitly validate the options because we want this to be extensible if new options are added by AWS.
 }
 
 variable "kms_key_arn" {
