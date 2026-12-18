@@ -13,7 +13,7 @@ data "aws_iam_policy_document" "kms" {
     principals {
       type = "AWS"
       identifiers = [
-        "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"
+        "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root"
       ]
     }
   }
@@ -70,6 +70,9 @@ locals {
       var.create_replica_kms_key ? aws_kms_replica_key.this[0].arn : var.kms_key_arn
     )
   )
+
+  // Only allow using a bucket key if KMS is used and the encryption algorithm is not aws:kms:dsse
+  uses_bucket_key = local.uses_kms && var.encryption_algorithm != "aws:kms:dsse"
 }
 
 resource "aws_kms_alias" "this" {

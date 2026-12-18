@@ -19,6 +19,31 @@ module "assert_mfa_delete_parameters" {
   error_message = "If the `mfa_delete_enabled` variable is `true`, both the `mfa_delete_serial_number` and `mfa_delete_token_code` variables must be provided."
 }
 
+resource "aws_s3_bucket_versioning" "this" {
+  depends_on = [
+    module.assert_mfa_delete_parameters
+  ]
+  region = local.region
+  bucket = aws_s3_bucket.this.id
+  versioning_configuration {
+    status     = var.versioned ? "Enabled" : "Suspended"
+    mfa_delete = var.mfa_delete_enabled ? "Enabled" : "Disabled"
+  }
+  mfa = var.mfa_delete_enabled ? "${var.mfa_delete_serial_number} ${var.mfa_delete_token_code}" : null
+  lifecycle {
+    ignore_changes = [
+      // We ignore MFA as a field because it includes the 
+      // MFA token code, which rotates regularly.
+      mfa,
+    ]
+    replace_triggered_by = [
+      // Since we're ignoring the MFA field, we explicitly trigger
+      // a replace if the MFA delete device serial number changes.
+      terraform_data.mfa_delete_serial_number
+    ]
+  }
+}
+
 // Check if the object lock configuration is provided.
 module "object_lock_config_provided" {
   source  = "Invicton-Labs/input-provided/null"
@@ -48,31 +73,6 @@ resource "aws_s3_bucket_object_lock_configuration" "this" {
   }
 }
 
-resource "aws_s3_bucket_versioning" "this" {
-  depends_on = [
-    module.assert_mfa_delete_parameters
-  ]
-  region = local.region
-  bucket = aws_s3_bucket.this.id
-  versioning_configuration {
-    status     = var.versioned ? "Enabled" : "Suspended"
-    mfa_delete = var.mfa_delete_enabled ? "Enabled" : "Disabled"
-  }
-  mfa = var.mfa_delete_enabled ? "${var.mfa_delete_serial_number} ${var.mfa_delete_token_code}" : null
-  lifecycle {
-    ignore_changes = [
-      // We ignore MFA as a field because it includes the 
-      // MFA token code, which rotates regularly.
-      mfa,
-    ]
-    replace_triggered_by = [
-      // Since we're ignoring the MFA field, we explicitly trigger
-      // a replace if the MFA delete device serial number changes.
-      terraform_data.mfa_delete_serial_number
-    ]
-  }
-}
-
 resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   depends_on = [
     aws_s3_bucket_versioning.this
@@ -81,7 +81,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   bucket = aws_s3_bucket.this.id
   rule {
     // Enable a bucket key if we're using KMS and not using DSSE (which prohibits bucket keys)
-    bucket_key_enabled = local.uses_kms && var.encryption_algorithm != "aws:kms:dsse"
+    bucket_key_enabled = local.uses_bucket_key
     // Block SSE-C encryption unless explicitly allowed.
     blocked_encryption_types = var.allow_sse_c ? ["NONE"] : ["SSE-C"]
     apply_server_side_encryption_by_default {
@@ -101,9 +101,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
 }
 
 resource "aws_s3_bucket_public_access_block" "this" {
-  depends_on = [
-    aws_s3_bucket_server_side_encryption_configuration.this
-  ]
   region                  = local.region
   bucket                  = aws_s3_bucket.this.id
   block_public_acls       = var.block_public_acls
@@ -113,9 +110,6 @@ resource "aws_s3_bucket_public_access_block" "this" {
 }
 
 resource "aws_s3_bucket_ownership_controls" "this" {
-  depends_on = [
-    aws_s3_bucket_public_access_block.this
-  ]
   region = local.region
   bucket = aws_s3_bucket.this.id
   rule {
@@ -153,7 +147,7 @@ data "aws_iam_policy_document" "this" {
     principals {
       type = "AWS"
       identifiers = [
-        "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"
+        "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root"
       ]
     }
   }
@@ -374,19 +368,15 @@ data "aws_iam_policy_document" "this" {
 
 // Set the policy on the bucket
 resource "aws_s3_bucket_policy" "this" {
-  depends_on = [
-    aws_s3_bucket_ownership_controls.this
-  ]
   region = local.region
   bucket = aws_s3_bucket.this.id
   policy = data.aws_iam_policy_document.this.json
 }
 
 resource "aws_s3_bucket_cors_configuration" "this" {
-  count      = length(var.cors_rules) > 0 ? 1 : 0
-  depends_on = [aws_s3_bucket_policy.this]
-  region     = local.region
-  bucket     = aws_s3_bucket.this.id
+  count  = length(var.cors_rules) > 0 ? 1 : 0
+  region = local.region
+  bucket = aws_s3_bucket.this.id
   dynamic "cors_rule" {
     for_each = var.cors_rules
     content {
@@ -404,10 +394,7 @@ resource "aws_s3_bucket_cors_configuration" "this" {
 // if acceleration is enabled) because some regions don't support transfer
 // acceleration, even if we try to set it to "Suspended".
 resource "aws_s3_bucket_accelerate_configuration" "this" {
-  count = var.enable_transfer_acceleration ? 1 : 0
-  depends_on = [
-    aws_s3_bucket_cors_configuration.this
-  ]
+  count  = var.enable_transfer_acceleration ? 1 : 0
   region = local.region
   bucket = aws_s3_bucket.this.id
   status = "Enabled"

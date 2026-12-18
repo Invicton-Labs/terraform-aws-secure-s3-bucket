@@ -98,10 +98,13 @@ data "aws_iam_policy_document" "inbound_replication" {
     content {
       sid    = "S3KmsReplicateTo${join("", regexall("[0-9A-Za-z]+", aws_s3_bucket.this.id))}"
       effect = "Allow"
-      actions = [
+      actions = concat([
         "kms:Encrypt",
         "kms:GenerateDataKey",
-      ]
+        ], local.uses_bucket_key ? [
+        // Replication requires Decrypt on a destination bucket that uses a bucket key
+        "kms:Decrypt",
+      ] : [])
       resources = [
         local.kms_iam_resource,
       ]

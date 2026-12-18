@@ -181,7 +181,13 @@ output "bucket_read_policy_document" {
 
 output "complete" {
   depends_on = [
-    aws_s3_bucket_accelerate_configuration.this
+    aws_s3_bucket_object_lock_configuration.this,
+    aws_s3_bucket_public_access_block.this,
+    aws_s3_bucket_ownership_controls.this,
+    aws_s3_bucket_policy.this,
+    aws_s3_bucket_cors_configuration.this,
+    aws_s3_bucket_accelerate_configuration.this,
+    aws_kms_alias.this,
   ]
   description = "Always `true`, but doesn't return until everything in this module has been applied."
   value       = true
