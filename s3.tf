@@ -316,6 +316,33 @@ data "aws_iam_policy_document" "this" {
     }
   }
 
+  // Deny replication if the object encryption does not match the specified algorithm
+  statement {
+    sid    = "DenyIncorrectReplicaEncryption"
+    effect = "Deny"
+    actions = [
+      "s3:ReplicateObject",
+    ]
+    resources = [
+      "${aws_s3_bucket.this.arn}/*",
+    ]
+
+    principals {
+      type = "*"
+      identifiers = [
+        "*",
+      ]
+    }
+
+    condition {
+      test     = "StringNotEqualsIfExists"
+      variable = "s3:x-amz-server-side-encryption"
+      values = [
+        var.encryption_algorithm,
+      ]
+    }
+  }
+
   // Deny HTTP (require HTTPS)
   statement {
     sid    = "DenyInsecureTransport"
@@ -370,7 +397,6 @@ data "aws_iam_policy_document" "this" {
 resource "aws_s3_bucket_policy" "this" {
   // Don't apply the policy until all other configuration is complete
   depends_on = [
-    aws_s3_bucket_object_lock_configuration.this,
     aws_s3_bucket_server_side_encryption_configuration.this,
     aws_s3_bucket_public_access_block.this,
     aws_s3_bucket_ownership_controls.this,
