@@ -36,6 +36,7 @@ variable "mfa_delete_token_code" {
   type        = string
   default     = null
   nullable    = true
+  sensitive   = true
 }
 
 variable "bucket_policy_json_documents" {
@@ -114,18 +115,55 @@ variable "object_ownership" {
   nullable    = false
 }
 
-variable "append_region_suffix" {
-  description = "If `true`, a suffix in the form of `-{region_name}` will be appended to the bucket name. This is convenient if you're creating buckets in multiple regions and don't want to manually specify the region name in each one for uniqueness."
+variable "use_account_reserved_namespace" {
+  description = "If `true`, a suffix will be appended to the bucket name to use the account reserved namespace (https://docs.aws.amazon.com/AmazonS3/latest/userguide/gpbucketnamespaces.html#account-regional-gp-buckets)."
   type        = bool
-  default     = false
+  default     = true
   nullable    = false
 }
 
-variable "object_lock_enabled" {
-  description = "Indicates whether this bucket has an Object Lock configuration enabled."
+variable "append_region_suffix" {
+  description = "If `true`, a suffix in the form of `-{region_name}` will be appended to the bucket name. This is convenient if you're creating buckets in multiple regions and don't want to manually specify the region name in each one for uniqueness. Conflicts with `use_account_reserved_namespace`."
   type        = bool
   default     = false
   nullable    = false
+  validation {
+    condition     = !(var.append_region_suffix && var.use_account_reserved_namespace)
+    error_message = "Cannot set both `append_region_suffix` and `use_account_reserved_namespace` to `true`."
+  }
+}
+
+variable "object_lock_config" {
+  description = "Configuration for an Object Lock on this bucket. If not provided, Object Lock will not be enabled."
+  type = object({
+    default_retention = object({
+      mode  = string
+      days  = optional(number)
+      years = optional(number)
+      default_event_hold = optional(object({
+        days  = optional(number)
+        years = optional(number)
+      }))
+    })
+  })
+  default  = null
+  nullable = true
+
+  // Ensure that exactly one of days or years is specified for default retention.
+  validation {
+    condition = var.object_lock_config == null ? true : (
+      (var.object_lock_config.default_retention.days != null || var.object_lock_config.default_retention.years != null) && !(var.object_lock_config.default_retention.days != null && var.object_lock_config.default_retention.years != null)
+    )
+    error_message = "If `object_lock_config` is provided, exactly one of `default_retention.days` or `default_retention.years` must be provided."
+  }
+
+  // Ensure that exactly one of days or years is specified for the default event hold.
+  validation {
+    condition = var.object_lock_config == null ? true : var.object_lock_config.default_retention.default_event_hold == null ? true : (
+      (var.object_lock_config.default_retention.default_event_hold.days != null || var.object_lock_config.default_retention.default_event_hold.years != null) && !(var.object_lock_config.default_retention.default_event_hold.days != null && var.object_lock_config.default_retention.default_event_hold.years != null)
+    )
+    error_message = "If `object_lock_config.default_retention.default_event_hold` is provided, exactly one of `default_event_hold.days` or `default_event_hold.years` must be provided."
+  }
 }
 
 variable "force_destroy" {

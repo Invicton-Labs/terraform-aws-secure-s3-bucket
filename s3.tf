@@ -1,9 +1,11 @@
 resource "aws_s3_bucket" "this" {
-  region              = local.region
-  bucket              = "${var.name}${var.append_region_suffix ? "-${local.region}" : ""}"
-  object_lock_enabled = var.object_lock_enabled
-  force_destroy       = var.force_destroy
-  tags                = var.tags_s3_bucket
+  region = local.region
+  bucket = var.use_account_reserved_namespace ? format("%s-%s-%s-an", var.name, data.aws_caller_identity.current.account_id, local.region) : (
+    var.append_region_suffix ? format("%s-%s", var.name, local.region) : var.name
+  )
+  bucket_namespace = var.use_account_reserved_namespace ? "account-regional" : "global"
+  force_destroy    = var.force_destroy
+  tags             = var.tags_s3_bucket
 }
 
 resource "terraform_data" "mfa_delete_serial_number" {
@@ -15,6 +17,29 @@ module "assert_mfa_delete_parameters" {
   version       = "~>0.2.8"
   condition     = var.mfa_delete_enabled ? (var.mfa_delete_serial_number != null && var.mfa_delete_token_code != null) : true
   error_message = "If the `mfa_delete_enabled` variable is `true`, both the `mfa_delete_serial_number` and `mfa_delete_token_code` variables must be provided."
+}
+
+// Check if the object lock configuration is provided.
+module "object_lock_config_provided" {
+  source  = "Invicton-Labs/input-provided/null"
+  version = ">=v0.2.0"
+  input   = var.object_lock_config
+}
+// Apply the object lock configuration if it is provided.
+resource "aws_s3_bucket_object_lock_configuration" "this" {
+  count  = module.object_lock_config_provided.one_if_provided
+  bucket = aws_s3_bucket.this.id
+  rule {
+    default_retention {
+      mode  = var.object_lock_config.default_retention.mode
+      days  = var.object_lock_config.default_retention.days
+      years = var.object_lock_config.default_retention.years
+      default_event_hold {
+        days  = var.object_lock_config.default_retention.default_event_hold.days
+        years = var.object_lock_config.default_retention.default_event_hold.years
+      }
+    }
+  }
 }
 
 resource "aws_s3_bucket_versioning" "this" {
@@ -232,22 +257,46 @@ data "aws_iam_policy_document" "this" {
       resources = [
         "${aws_s3_bucket.this.arn}/*",
       ]
-      // Trigger this deny if the header is provided (NOT NULL) AND
+      // Trigger this deny KMS is specified AND
       condition {
-        test     = "Null"
-        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
-        values = [
-          false
-        ]
+        test     = "StringEquals"
+        variable = "s3:x-amz-server-side-encryption"
+        values   = ["aws:kms"]
       }
-      // Its value doesn't match the expected one
+      // The specified key ID doesn't match the expected one
       condition {
-        test     = "StringNotEquals"
+        test     = "StringNotEqualsIfExists"
         variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
         values = [
           statement.value
         ]
       }
+    }
+  }
+
+  // Deny HTTP (require HTTPS)
+  statement {
+    sid    = "DenyHTTP"
+    effect = "Deny"
+    principals {
+      type = "*"
+      identifiers = [
+        "*"
+      ]
+    }
+    actions = [
+      "s3:*"
+    ]
+    resources = [
+      aws_s3_bucket.this.arn,
+      "${aws_s3_bucket.this.arn}/*"
+    ]
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values = [
+        false
+      ]
     }
   }
 

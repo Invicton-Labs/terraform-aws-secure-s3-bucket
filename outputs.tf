@@ -23,11 +23,12 @@ output "mfa_delete_serial_number" {
 }
 output "mfa_delete_token_code" {
   description = "The value of the `mfa_delete_token_code` input variable."
+  sensitive   = true
   value       = var.mfa_delete_token_code
 }
-output "object_lock_enabled" {
-  description = "The value of the `object_lock_enabled` input variable, or the default value if the input was `null`."
-  value       = var.object_lock_enabled
+output "object_lock_config" {
+  description = "The value of the `object_lock_config` input variable."
+  value       = var.object_lock_config
 }
 output "force_destroy" {
   description = "The value of the `force_destroy` input variable, or the default value if the input was `null`."
