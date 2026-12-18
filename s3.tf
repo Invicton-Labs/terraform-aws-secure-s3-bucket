@@ -89,6 +89,15 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
       kms_master_key_id = local.used_kms_key_arn
     }
   }
+  lifecycle {
+    precondition {
+      // Ensure the KMS key is in the right region
+      condition = var.kms_key_arn == null || var.create_replica_kms_key || try(
+        split(":", var.kms_key_arn)[3] == local.region, false
+      )
+      error_message = "The KMS key must be in the bucket's Region unless it is the source key for a new replica."
+    }
+  }
 }
 
 resource "aws_s3_bucket_public_access_block" "this" {

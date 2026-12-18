@@ -81,12 +81,6 @@ variable "kms_key_arn" {
     ))
     error_message = "kms_key_arn must be a full KMS key ARN, not a key ID or alias."
   }
-  validation {
-    condition = (var.kms_key_arn == null || var.create_replica_kms_key) ? true : (
-      try(split(":", var.kms_key_arn)[3] == local.region, false)
-    )
-    error_message = "The KMS key must be in the bucket's Region unless it is the source key for a new replica."
-  }
 }
 
 module "kms_key_arn_provided" {
