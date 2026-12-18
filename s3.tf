@@ -74,10 +74,13 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   region = local.region
   bucket = aws_s3_bucket.this.id
   rule {
-    bucket_key_enabled = local.used_kms_key_arn == null ? null : true
+    // Enable a bucket key if we're using KMS and not using DSSE (which prohibits bucket keys)
+    bucket_key_enabled = local.uses_kms && var.encryption_algorithm != "aws:kms:dsse"
+    // Block SSE-C encryption unless explicitly allowed.
+    blocked_encryption_types = var.allow_sse_c ? ["NONE"] : ["SSE-C"]
     apply_server_side_encryption_by_default {
-      sse_algorithm     = local.used_kms_key_arn == null ? "AES256" : "aws:kms"
-      kms_master_key_id = local.used_kms_key_arn == null ? null : local.used_kms_key_arn
+      sse_algorithm     = var.encryption_algorithm
+      kms_master_key_id = local.uses_kms ? local.used_kms_key_arn : null
     }
   }
 }
@@ -176,19 +179,12 @@ data "aws_iam_policy_document" "this" {
     }
 
     // Trigger this deny if the header is provided AND
-    condition {
-      test     = "Null"
-      variable = "s3:x-amz-server-side-encryption"
-      values = [
-        false
-      ]
-    }
     // Its value doesn't match the expected one
     condition {
-      test     = "StringNotEquals"
+      test     = "StringNotEqualsIfProvided"
       variable = "s3:x-amz-server-side-encryption"
       values = [
-        local.used_kms_key_arn == null ? "AES256" : "aws:kms",
+        var.encryption_algorithm,
       ]
     }
   }
@@ -221,19 +217,12 @@ data "aws_iam_policy_document" "this" {
       ]
 
       // Trigger this deny if the encryption header is provided (NOT NULL) AND
-      condition {
-        test     = "Null"
-        variable = "s3:x-amz-server-side-encryption"
-        values = [
-          false
-        ]
-      }
       // It's not using the right type of encryption
       condition {
-        test     = "StringNotEquals"
+        test     = "StringNotEqualsIfExists"
         variable = "s3:x-amz-server-side-encryption"
         values = [
-          local.used_kms_key_arn == null ? "AES256" : "aws:kms",
+          var.encryption_algorithm,
         ]
       }
     }
@@ -241,7 +230,7 @@ data "aws_iam_policy_document" "this" {
 
   // If we're using KMS, then ensure that if a KMS key is provided, it matches the default
   dynamic "statement" {
-    for_each = local.used_kms_key_arn == null ? [] : [local.used_kms_key_arn]
+    for_each = local.uses_kms ? [local.used_kms_key_arn] : []
     content {
       sid    = "DenyIncorrectKmsKeyId"
       effect = "Deny"
@@ -257,11 +246,14 @@ data "aws_iam_policy_document" "this" {
       resources = [
         "${aws_s3_bucket.this.arn}/*",
       ]
-      // Trigger this deny KMS is specified AND
+      // Trigger this deny if KMS is specified AND
       condition {
-        test     = "StringEquals"
+        test     = "StringLike"
         variable = "s3:x-amz-server-side-encryption"
-        values   = ["aws:kms"]
+        values = [
+          "aws:kms",
+          "aws:kms:*",
+        ]
       }
       // The specified key ID doesn't match the expected one
       condition {

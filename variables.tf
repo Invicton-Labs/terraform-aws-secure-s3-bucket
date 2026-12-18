@@ -46,17 +46,47 @@ variable "bucket_policy_json_documents" {
   nullable    = false
 }
 
+variable "allow_sse_c" {
+  description = "Explicitly allow server-side encryption with customer managed keys (SSE-C), which is disabled by default."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "encryption_algorithm" {
+  description = "The server-side encryption algorithm to use for this bucket. Valid values are `AES256`, `aws:kms`, and `aws:kms:dsse`."
+  type        = string
+  default     = "AES256"
+  nullable    = false
+  validation {
+    // Ensure that if AES256 is used, no KMS key is being created or provided.
+    condition     = var.encryption_algorithm != "AES256" ? true : !(var.create_new_kms_key || module.kms_key_arn_provided.provided)
+    error_message = "Invalid encryption algorithm. Valid values are `AES256`, `aws:kms`, and `aws:kms:dsse`."
+  }
+}
+
 variable "kms_key_arn" {
   description = "The ARN of the KMS key to use for this bucket. If not provided, AES256 encryption will be enforced instead."
   type        = string
   default     = null
+  nullable    = true
+}
+
+module "kms_key_arn_provided" {
+  source  = "Invicton-Labs/input-provided/null"
+  version = ">=v0.2.0"
+  input   = var.kms_key_arn
 }
 
 variable "create_new_kms_key" {
-  description = "Whether to create a new KMS key for use with this bucket. If `kms_key_arn` is not provided (null), a new key will be created. If `kms_key_arn` is provided, a replica of that key will be created."
+  description = "Whether to create a new KMS key for use with this bucket."
   type        = bool
   default     = false
   nullable    = false
+  validation {
+    condition     = !var.create_new_kms_key ? true : !module.kms_key_arn_provided.provided
+    error_message = "You cannot create a new KMS key if a KMS key ARN is already provided."
+  }
 }
 
 variable "create_replica_kms_key" {
@@ -64,6 +94,10 @@ variable "create_replica_kms_key" {
   type        = bool
   default     = false
   nullable    = false
+  validation {
+    condition     = !var.create_replica_kms_key ? true : module.kms_key_arn_provided.provided
+    error_message = "You cannot create a replica KMS key if `kms_key_arn` is not provided."
+  }
 }
 
 variable "kms_key_policy_json_documents" {
