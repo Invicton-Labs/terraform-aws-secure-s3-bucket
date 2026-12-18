@@ -78,15 +78,34 @@ data "aws_iam_policy_document" "outbound_replication" {
 data "aws_iam_policy_document" "inbound_replication" {
 
   statement {
-    sid    = "S3ReplicateTo${join("", regexall("[0-9A-Za-z]+", aws_s3_bucket.this.id))}"
+    sid    = "S3ReplicateObjectTo${join("", regexall("[0-9A-Za-z]+", aws_s3_bucket.this.id))}"
     effect = "Allow"
     actions = [
       "s3:ReplicateObject",
-      "s3:ReplicateDelete",
-      "s3:ReplicateTags"
     ]
     resources = [
-      "${aws_s3_bucket.this.arn}/*"
+      "${aws_s3_bucket.this.arn}/*",
+    ]
+
+    // Only allow replication if the object is encrypted with the specified algorithm
+    condition {
+      test     = "StringEquals"
+      variable = "s3:x-amz-server-side-encryption"
+      values = [
+        var.encryption_algorithm,
+      ]
+    }
+  }
+
+  statement {
+    sid    = "S3ReplicateDeleteAndTagsTo${join("", regexall("[0-9A-Za-z]+", aws_s3_bucket.this.id))}"
+    effect = "Allow"
+    actions = [
+      "s3:ReplicateDelete",
+      "s3:ReplicateTags",
+    ]
+    resources = [
+      "${aws_s3_bucket.this.arn}/*",
     ]
   }
 

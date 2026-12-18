@@ -182,6 +182,7 @@ output "bucket_read_policy_document" {
 output "complete" {
   depends_on = [
     aws_s3_bucket_object_lock_configuration.this,
+    aws_s3_bucket_server_side_encryption_configuration.this,
     aws_s3_bucket_public_access_block.this,
     aws_s3_bucket_ownership_controls.this,
     aws_s3_bucket_policy.this,

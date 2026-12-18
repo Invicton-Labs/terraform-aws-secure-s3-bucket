@@ -2,7 +2,7 @@
 data "aws_iam_policy_document" "kms" {
   source_policy_documents = var.kms_key_policy_json_documents
   statement {
-    sid    = "Enable IAM Access for Owner Account"
+    sid    = "EnableIAMAccessforOwnerAccount"
     effect = "Allow"
     actions = [
       "kms:*"
