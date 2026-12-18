@@ -26,7 +26,7 @@ locals {
 data "aws_iam_policy_document" "read" {
   // If we used a KMS key for the bucket, grant permissions on it
   dynamic "statement" {
-    for_each = local.uses_kms != null ? [1] : []
+    for_each = local.uses_kms ? [1] : []
     content {
       actions = [
         "kms:Decrypt"
