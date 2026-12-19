@@ -343,6 +343,37 @@ data "aws_iam_policy_document" "this" {
     }
   }
 
+  // Deny replication if the KMS key ID for the replicated object does not match the expected one
+  dynamic "statement" {
+    for_each = local.uses_customer_managed_kms ? [1] : []
+
+    content {
+      sid    = "DenyIncorrectReplicaKmsKeyId"
+      effect = "Deny"
+      actions = [
+        "s3:ReplicateObject",
+      ]
+      resources = [
+        "${aws_s3_bucket.this.arn}/*",
+      ]
+
+      principals {
+        type = "*"
+        identifiers = [
+          "*",
+        ]
+      }
+
+      condition {
+        test     = "StringNotEqualsIfExists"
+        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+        values = [
+          local.used_kms_key_arn,
+        ]
+      }
+    }
+  }
+
   // Deny HTTP (require HTTPS)
   statement {
     sid    = "DenyInsecureTransport"
