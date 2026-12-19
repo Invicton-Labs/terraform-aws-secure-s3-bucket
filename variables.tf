@@ -168,7 +168,7 @@ variable "object_ownership" {
   nullable    = false
 }
 
-variable "use_account_reserved_namespace" {
+variable "use_reserved_namespace" {
   description = "If `true`, a suffix will be appended to the bucket name to use the account reserved namespace (https://docs.aws.amazon.com/AmazonS3/latest/userguide/gpbucketnamespaces.html#account-regional-gp-buckets)."
   type        = bool
   default     = true
@@ -176,13 +176,13 @@ variable "use_account_reserved_namespace" {
 }
 
 variable "append_region_suffix" {
-  description = "If `true`, a suffix in the form of `-{region_name}` will be appended to the bucket name. This is convenient if you're creating buckets in multiple regions and don't want to manually specify the region name in each one for uniqueness. Conflicts with `use_account_reserved_namespace`."
+  description = "If `true`, a suffix in the form of `-{region_name}` will be appended to the bucket name. This is convenient if you're creating buckets in multiple regions and don't want to manually specify the region name in each one for uniqueness. Conflicts with `use_reserved_namespace`."
   type        = bool
   default     = false
   nullable    = false
   validation {
-    condition     = !(var.append_region_suffix && var.use_account_reserved_namespace)
-    error_message = "Cannot set both `append_region_suffix` and `use_account_reserved_namespace` to `true`."
+    condition     = !(var.append_region_suffix && var.use_reserved_namespace)
+    error_message = "Cannot set both `append_region_suffix` and `use_reserved_namespace` to `true`."
   }
 }
 
@@ -232,12 +232,30 @@ variable "force_destroy" {
   nullable    = false
 }
 
-variable "force_allow_cloudtrail_digest" {
-  description = "Whether to allow AES256 (AWS-managed key) encryption for paths checked by CloudTrail digest writers. Even when a bucket and a CloudTrail are both set to use KMS encryption, digests are still written using AWS-managed key AES256 encryption (). This variable only has an effect when the `kms_key_id` variable is provided and not `null`."
-  type        = bool
-  default     = false
-  nullable    = false
+variable "cloudtrails" {
+  description = "The names of the CloudTrail trails that should be permitted to write to this bucket. Only relevant if KMS encryption is used."
+  type = list(object({
+    name       = string
+    region     = optional(string)
+    account_id = optional(string)
+    partition  = optional(string)
+    s3_prefix  = optional(string)
+  }))
+  default  = []
+  nullable = false
+  validation {
+    condition     = length(var.cloudtrails) == 0 || var.encryption_algorithm == "AES256" || module.kms_key_arn_provided.provided || var.create_new_kms_key || var.create_replica_kms_key
+    error_message = "Cloudtrails cannot be specified if SSE-KMS is used with an AWS-managed key. `kms_key_arn`, `create_new_kms_key`, or `create_replica_kms_key` must be specified."
+  }
 }
+
+// TODO: remove
+# variable "force_allow_cloudtrail_digest" {
+#   description = "Whether to allow AES256 (AWS-managed key) encryption for paths checked by CloudTrail digest writers. Even when a bucket and a CloudTrail are both set to use KMS encryption, digests are still written using AWS-managed key AES256 encryption. This variable only has an effect when the `kms_key_id` variable is provided and not `null`."
+#   type        = bool
+#   default     = false
+#   nullable    = false
+# }
 
 variable "enable_shield_drt_access" {
   description = "Whether to add a policy for Shield Advanced DRT access. If the `aws_shield_drt_access_log_bucket_association` resource is used for this bucket, it will modify the bucket policy. This variable causes the same policy to be added, preventing them from conflicting."

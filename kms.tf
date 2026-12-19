@@ -17,6 +17,65 @@ data "aws_iam_policy_document" "kms" {
       ]
     }
   }
+
+  // Allows CloudTrail to write data to the bucket using this key
+  dynamic "statement" {
+    for_each = length(local.cloudtrail_arns) > 0 ? [null] : []
+    content {
+      sid    = "EnableCloudTrailDescribeKeyAccess"
+      effect = "Allow"
+      actions = [
+        "kms:DescribeKey",
+      ]
+      resources = [
+        "*"
+      ]
+      principals {
+        type = "Service"
+        identifiers = [
+          "cloudtrail.amazonaws.com"
+        ]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceArn"
+        values   = local.cloudtrail_arns
+      }
+    }
+  }
+
+  // Allows CloudTrail to write data to the bucket using this key
+  dynamic "statement" {
+    for_each = length(local.cloudtrail_arns) > 0 ? [null] : []
+    content {
+      sid    = "EnableCloudTrailWriteAccess"
+      effect = "Allow"
+      actions = [
+        "kms:GenerateDataKey*",
+      ]
+      resources = [
+        "*"
+      ]
+      principals {
+        type = "Service"
+        identifiers = [
+          "cloudtrail.amazonaws.com"
+        ]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceArn"
+        values   = local.cloudtrail_arns
+      }
+      condition {
+        test     = "StringLike"
+        variable = "kms:EncryptionContext:aws:cloudtrail:arn"
+        values = [
+          "arn:${data.aws_partition.current.partition}:cloudtrail:*:${data.aws_caller_identity.current.account_id}:trail/*"
+        ]
+      }
+    }
+  }
 }
 
 resource "aws_kms_key" "this" {

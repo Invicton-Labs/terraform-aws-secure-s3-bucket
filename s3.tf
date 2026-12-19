@@ -1,9 +1,9 @@
 resource "aws_s3_bucket" "this" {
   region = local.region
-  bucket = var.use_account_reserved_namespace ? format("%s-%s-%s-an", var.name, data.aws_caller_identity.current.account_id, local.region) : (
+  bucket = var.use_reserved_namespace ? format("%s-%s-%s-an", var.name, data.aws_caller_identity.current.account_id, local.region) : (
     var.append_region_suffix ? format("%s-%s", var.name, local.region) : var.name
   )
-  bucket_namespace = var.use_account_reserved_namespace ? "account-regional" : "global"
+  bucket_namespace = var.use_reserved_namespace ? "account-regional" : "global"
   force_destroy    = var.force_destroy
   tags             = var.tags_s3_bucket
 }
@@ -73,6 +73,10 @@ resource "aws_s3_bucket_object_lock_configuration" "this" {
   }
 }
 
+resource "terraform_data" "kms_key" {
+  triggers_replace = local.used_kms_key_arn
+}
+
 resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   depends_on = [
     aws_s3_bucket_versioning.this
@@ -97,6 +101,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
       )
       error_message = "The KMS key must be in the bucket's Region unless it is the source key for a new replica."
     }
+    // Force resetting the encryption configuration if the KMS key changes.
+    replace_triggered_by = [terraform_data.kms_key]
   }
 }
 
@@ -117,13 +123,6 @@ resource "aws_s3_bucket_ownership_controls" "this" {
   }
 }
 
-locals {
-  // We have to do special things to allow CloudTrail digests to be written, since they
-  // refuse to use KMS keys.
-  // https://docs.aws.amazon.com/awscloudtrail/latest/userguide/encrypting-cloudtrail-log-files-with-aws-kms.html
-  allow_cloudtrail_digest = var.force_allow_cloudtrail_digest && local.uses_kms
-}
-
 // Create a bucket policy that requires all uploaded objects to be encrypted
 data "aws_iam_policy_document" "this" {
 
@@ -137,6 +136,7 @@ data "aws_iam_policy_document" "this" {
   // This statement grants all permissions to the owner account. While not strictly necessary,
   // it also serves to ensure that the policy is never empty, which would throw errors.
   statement {
+    effect = "Allow"
     actions = [
       "s3:*"
     ]
@@ -149,6 +149,66 @@ data "aws_iam_policy_document" "this" {
       identifiers = [
         "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root"
       ]
+    }
+  }
+
+  // Allow CloudTrail to do a bucket ACL check
+  dynamic "statement" {
+    for_each = length(local.cloudtrail_arns) > 0 ? [null] : []
+    content {
+      sid    = "AWSCloudTrailAclCheck"
+      effect = "Allow"
+      actions = [
+        "s3:GetBucketAcl",
+      ]
+      resources = [
+        aws_s3_bucket.this.arn,
+      ]
+      principals {
+        type = "Service"
+        identifiers = [
+          "cloudtrail.amazonaws.com",
+        ]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceArn"
+        values   = local.cloudtrail_arns
+      }
+    }
+  }
+
+  // Allow CloudTrail to put objects
+  dynamic "statement" {
+    for_each = length(local.cloudtrail_arns) > 0 ? [null] : []
+    content {
+      sid    = "AWSCloudTrailWrite"
+      effect = "Allow"
+      actions = [
+        "s3:PutObject",
+      ]
+      resources = [
+        for cloudtrail in var.cloudtrails :
+        "${aws_s3_bucket.this.arn}/${cloudtrail.s3_prefix != null ? "${cloudtrail.s3_prefix}/" : ""}AWSLogs/${data.aws_caller_identity.current.account_id}/*"
+      ]
+      principals {
+        type = "Service"
+        identifiers = [
+          "cloudtrail.amazonaws.com",
+        ]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "s3:x-amz-acl"
+        values = [
+          "bucket-owner-full-control",
+        ]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "aws:SourceArn"
+        values   = local.cloudtrail_arns
+      }
     }
   }
 
@@ -175,18 +235,6 @@ data "aws_iam_policy_document" "this" {
       ]
     }
 
-    // If we're doing special CloudTrail rules, add an exemption for CloudTrail
-    dynamic "condition" {
-      for_each = local.allow_cloudtrail_digest ? [1] : []
-      content {
-        variable = "aws:PrincipalServiceName"
-        test     = "StringNotEqualsIfExists"
-        values = [
-          "cloudtrail.amazonaws.com"
-        ]
-      }
-    }
-
     // Trigger this deny if the encryption header is provided (NOT NULL) AND
     condition {
       test     = "Null"
@@ -201,51 +249,6 @@ data "aws_iam_policy_document" "this" {
       values = [
         var.encryption_algorithm
       ]
-    }
-  }
-
-  dynamic "statement" {
-    for_each = local.allow_cloudtrail_digest ? [1] : []
-    content {
-      sid    = "DenyUnencryptedCloudTrail"
-      effect = "Deny"
-
-      // This applies to everything, INCLUDING CloudTrail
-      principals {
-        type = "*"
-        identifiers = [
-          "*"
-        ]
-      }
-
-      // It's uploading objects that we want to prevent (if the request doesn't meet the conditions)
-      actions = [
-        "s3:PutObject",
-      ]
-
-      // Apply this statement to ALL resources in the bucket OTHER than those written by CloudTrail digests
-      not_resources = [
-        // This ARN represents the paths that CloudTrail Digest logs could be written to
-        // https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-log-file-validation-digest-file-structure.html#cloudtrail-log-file-validation-digest-file-location
-        "${aws_s3_bucket.this.arn}/*/AWSLogs/*/CloudTrail-Digest/*",
-        "${aws_s3_bucket.this.arn}/AWSLogs/*/CloudTrail-Digest/*"
-      ]
-
-      // Trigger this deny if the encryption header is provided (NOT NULL) AND
-      condition {
-        test     = "Null"
-        variable = "s3:x-amz-server-side-encryption"
-        values   = ["false"]
-      }
-
-      // It's not using the right type of encryption
-      condition {
-        test     = "StringNotEquals"
-        variable = "s3:x-amz-server-side-encryption"
-        values = [
-          var.encryption_algorithm
-        ]
-      }
     }
   }
 
@@ -310,7 +313,7 @@ data "aws_iam_policy_document" "this" {
         test     = "Null"
         variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
         values = [
-          "false",
+          false,
         ]
       }
     }

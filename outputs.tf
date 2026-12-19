@@ -86,9 +86,9 @@ output "append_region_suffix" {
   description = "The value of the `append_region_suffix` input variable, or the default value if the input was `null`."
   value       = var.append_region_suffix
 }
-output "force_allow_cloudtrail_digest" {
-  description = "The value of the `force_allow_cloudtrail_digest` input variable, or the default value if the input was `null`."
-  value       = var.force_allow_cloudtrail_digest
+output "cloudtrails" {
+  description = "The value of the `cloudtrails` input variable, or the default value if the input was `null`."
+  value       = var.cloudtrails
 }
 output "tags_s3_bucket" {
   description = "The value of the `tags_s3_bucket` input variable."
