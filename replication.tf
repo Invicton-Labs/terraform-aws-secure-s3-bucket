@@ -19,7 +19,7 @@ data "aws_iam_policy_document" "outbound_replication" {
       "s3:GetObjectVersionForReplication",
       "s3:GetObjectVersionAcl",
       "s3:GetObjectVersionTagging",
-      ], var.object_lock_config ? [
+      ], var.object_lock_config != null ? [
       // These are needed for outbound replication if object lock is enabled
       "s3:GetObjectRetention",
       "s3:GetObjectLegalHold",
