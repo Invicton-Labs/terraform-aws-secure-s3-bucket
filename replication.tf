@@ -15,11 +15,15 @@ data "aws_iam_policy_document" "outbound_replication" {
   statement {
     sid    = "S3ReplicateFrom${join("", regexall("[0-9A-Za-z]+", aws_s3_bucket.this.id))}Objects"
     effect = "Allow"
-    actions = [
+    actions = concat([
       "s3:GetObjectVersionForReplication",
       "s3:GetObjectVersionAcl",
-      "s3:GetObjectVersionTagging"
-    ]
+      "s3:GetObjectVersionTagging",
+      ], var.var.object_lock_config ? [
+      // These are needed for outbound replication if object lock is enabled
+      "s3:GetObjectRetention",
+      "s3:GetObjectLegalHold",
+    ] : [])
     resources = [
       "${aws_s3_bucket.this.arn}/*"
     ]
