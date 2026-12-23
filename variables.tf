@@ -117,6 +117,10 @@ variable "create_replica_kms_key" {
     condition     = !var.create_replica_kms_key ? true : module.kms_key_arn_provided.provided
     error_message = "You cannot create a replica KMS key if `kms_key_arn` is not provided."
   }
+  validation {
+    condition     = !var.create_replica_kms_key ? true : !var.create_new_kms_key_b
+    error_message = "You cannot create a replica KMS key if a new KMS key for bucket B is being created."
+  }
 }
 
 variable "kms_key_policy_json_documents" {
