@@ -95,8 +95,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
     blocked_encryption_types = var.allow_sse_c ? ["NONE"] : ["SSE-C"]
     apply_server_side_encryption_by_default {
       sse_algorithm = var.encryption_algorithm
-      // Only specify a key if it's customer-managed KMS
-      kms_master_key_id = local.uses_customer_managed_kms ? local.used_kms_key_arn : null
+      // Only specify a key if it's not the implicit AWS-managed KMS key
+      kms_master_key_id = local.use_implicit_aws_managed_kms ? null : local.used_kms_key_arn
     }
   }
   lifecycle {

@@ -109,21 +109,33 @@ resource "aws_kms_replica_key" "this" {
   policy                             = data.aws_iam_policy_document.kms.json
 }
 
-data "aws_kms_key" "default" {
-  count  = local.uses_aws_managed_kms ? 1 : 0
-  region = local.region
-  key_id = "alias/aws/s3"
-}
-
 data "aws_kms_key" "provided" {
   count  = module.kms_key_arn_provided.one_if_provided
-  region = local.region
+  region = split(":", var.kms_key_arn)[3]
   key_id = var.kms_key_arn
+}
+
+data "aws_kms_key" "default" {
+  count  = local.use_implicit_aws_managed_kms ? 1 : 0
+  region = local.region
+  key_id = "alias/aws/s3"
 }
 
 locals {
   // If the encryption algorithm is not AES256, then KMS is used.
   uses_kms = var.encryption_algorithm != "AES256"
+
+  // Whether configuration selects the implicit aws/s3 default.
+  use_implicit_aws_managed_kms = (
+    local.uses_kms &&
+    !var.create_new_kms_key &&
+    !var.create_replica_kms_key &&
+    !module.kms_key_arn_provided.provided
+  )
+
+  provided_key_is_customer_managed = module.kms_key_arn_provided.provided ? (
+    data.aws_kms_key.provided[0].key_manager == "CUSTOMER"
+  ) : false
 
   // Whether it uses a customer-managed KMS key.
   uses_customer_managed_kms = local.uses_kms && (
@@ -131,11 +143,8 @@ locals {
     var.create_new_kms_key ||
     // If we're creating a replica, it will also be customer-managed by definition.
     var.create_replica_kms_key ||
-    (
-      // If a KMS key ARN is provided and it is managed by the customer, it will be customer-managed by definition.
-      // This excludes when the provided KMS key is AWS-managed.
-      var.kms_key_arn != null && data.aws_kms_key.provided[0].key_manager == "CUSTOMER"
-    )
+    // If we provided one explicitly and it's customer-managed, then clearly we're using a customer-managed key.
+    local.provided_key_is_customer_managed
   )
 
   // Whether it uses an AWS-managed KMS key.
