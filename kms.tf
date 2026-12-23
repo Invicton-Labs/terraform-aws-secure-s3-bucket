@@ -118,7 +118,7 @@ data "aws_kms_key" "default" {
 data "aws_kms_key" "provided" {
   count  = module.kms_key_arn_provided.one_if_provided
   region = local.region
-  key_id = "alias/aws/s3"
+  key_id = var.kms_key_arn
 }
 
 locals {
