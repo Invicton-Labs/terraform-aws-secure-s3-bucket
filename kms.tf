@@ -150,21 +150,19 @@ locals {
   // Whether it uses an AWS-managed KMS key.
   uses_aws_managed_kms = local.uses_kms && !local.uses_customer_managed_kms
 
-  // If KMS is used, figure out which key ARN is being used
-  // If it's AWS-managed KMS, use the default key ARN.
-  used_kms_key_arn = local.uses_aws_managed_kms ? data.aws_kms_key.default[0].arn : (
-    // Otherwise, if it's customer-managed KMS, determine which customer key
-    local.uses_customer_managed_kms ? (
-      // If a new KMS key is created, use its ARN.
-      var.create_new_kms_key ? aws_kms_key.this[0].arn : (
-        // Otherwise, if a replica KMS key is created, use its ARN.
-        var.create_replica_kms_key ? aws_kms_replica_key.this[0].arn : (
-          // Otherwise, use the specified key ARN
-          var.kms_key_arn
+  // If KMS is not used, there will be no key ARN
+  used_kms_key_arn = !local.uses_kms ? null : (
+    // Otherwise, if we're creating a new key, that key's ARN will be used.
+    var.create_new_kms_key ? aws_kms_key.this[0].arn : (
+      // Otherwise, if we're creating a replica key, that key's ARN will be used.
+      var.create_replica_kms_key ? aws_kms_replica_key.this[0].arn : (
+        // Otherwise, if a KMS key ARN is provided, use it.
+        module.kms_key_arn_provided.provided ? var.kms_key_arn : (
+          // Otherwise, use the default key
+          data.aws_kms_key.default[0].arn
         )
       )
-      // If it's neither AWS-managed nor customer-managed KMS, the key ARN will be null.
-    ) : null
+    )
   )
 
   used_kms_key_id = local.used_kms_key_arn == null ? null : (
