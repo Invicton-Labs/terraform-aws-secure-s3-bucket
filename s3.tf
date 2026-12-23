@@ -4,6 +4,7 @@ resource "aws_s3_bucket" "this" {
     module.assert_no_existing_kms_if_new,
     module.assert_source_kms_key,
   ]
+  region = local.region
   bucket = var.use_reserved_namespace ? format("%s-%s-%s-an", var.name, data.aws_caller_identity.current.account_id, local.region) : (
     var.append_region_suffix ? format("%s-%s", var.name, local.region) : var.name
   )
@@ -93,8 +94,9 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
     // Block SSE-C encryption unless explicitly allowed.
     blocked_encryption_types = var.allow_sse_c ? ["NONE"] : ["SSE-C"]
     apply_server_side_encryption_by_default {
-      sse_algorithm     = var.encryption_algorithm
-      kms_master_key_id = local.used_kms_key_arn
+      sse_algorithm = var.encryption_algorithm
+      // Only specify a key if it's customer-managed KMS
+      kms_master_key_id = local.uses_customer_managed_kms ? local.used_kms_key_arn : null
     }
   }
   lifecycle {
@@ -224,6 +226,7 @@ data "aws_iam_policy_document" "this" {
     // It's uploading objects that we want to prevent (if the request doesn't meet the conditions)
     actions = [
       "s3:PutObject",
+      "s3:ReplicateObject",
     ]
 
     // Apply this statement to ALL resources in the bucket
@@ -267,6 +270,7 @@ data "aws_iam_policy_document" "this" {
     // It's uploading objects that we want to prevent (if the request doesn't meet the conditions)
     actions = [
       "s3:PutObject",
+      "s3:ReplicateObject",
     ]
 
     // Apply this statement to ALL resources in the bucket
@@ -303,9 +307,9 @@ data "aws_iam_policy_document" "this" {
     }
   }
 
-  // If we're using KMS, then ensure that if a KMS key is provided, it matches the default
+  // If we're using KMS, then ensure that if a KMS key is provided, it matches the correct key
   dynamic "statement" {
-    for_each = local.uses_customer_managed_kms ? [null] : []
+    for_each = local.uses_kms ? [null] : []
     content {
       sid    = "DenyIncorrectKmsKeyId"
       effect = "Deny"
@@ -317,6 +321,7 @@ data "aws_iam_policy_document" "this" {
       }
       actions = [
         "s3:PutObject",
+        "s3:ReplicateObject",
       ]
       resources = [
         "${aws_s3_bucket.this.arn}/*",
@@ -332,103 +337,6 @@ data "aws_iam_policy_document" "this" {
       // The specified key ID doesn't match the expected one
       condition {
         test     = "StringNotEquals"
-        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
-        values = [
-          local.used_kms_key_arn,
-          local.used_kms_key_id,
-        ]
-      }
-    }
-  }
-
-  // If using KMS with the AWS default key (aws/s3), explicitly deny specifying a KMS key (should leave it blank to default)
-  dynamic "statement" {
-    for_each = local.uses_aws_managed_kms ? [null] : []
-    content {
-      sid    = "DenyExplicitKmsKeyInAwsManagedMode"
-      effect = "Deny"
-      actions = [
-        "s3:PutObject",
-      ]
-      resources = [
-        "${aws_s3_bucket.this.arn}/*",
-      ]
-      principals {
-        type = "*"
-        identifiers = [
-          "*",
-        ]
-      }
-      // Deny it if a key ID was provided, AND
-      condition {
-        test     = "Null"
-        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
-        values = [
-          false,
-        ]
-      }
-      // The key ID given does not match the AWS managed key
-      condition {
-        test     = "StringNotEquals"
-        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
-        values = [
-          data.aws_kms_key.default[0].arn,
-          data.aws_kms_key.default[0].id,
-        ]
-      }
-    }
-  }
-
-  // Deny replication if the object encryption does not match the specified algorithm
-  statement {
-    sid    = "DenyIncorrectReplicaEncryption"
-    effect = "Deny"
-    actions = [
-      "s3:ReplicateObject",
-    ]
-    resources = [
-      "${aws_s3_bucket.this.arn}/*",
-    ]
-
-    principals {
-      type = "*"
-      identifiers = [
-        "*",
-      ]
-    }
-
-    condition {
-      test     = "StringNotEqualsIfExists"
-      variable = "s3:x-amz-server-side-encryption"
-      values = [
-        var.encryption_algorithm,
-      ]
-    }
-  }
-
-  // Deny replication if the KMS key ID for the replicated object does not match the expected one
-  dynamic "statement" {
-    for_each = local.uses_customer_managed_kms ? [1] : []
-
-    content {
-      sid    = "DenyIncorrectReplicaKmsKeyId"
-      effect = "Deny"
-      actions = [
-        "s3:ReplicateObject",
-      ]
-      resources = [
-        "${aws_s3_bucket.this.arn}/*",
-      ]
-
-      principals {
-        type = "*"
-        identifiers = [
-          "*",
-        ]
-      }
-
-      condition {
-        test     = "StringNotEqualsIfExists"
         variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
         values = [
           local.used_kms_key_arn,
