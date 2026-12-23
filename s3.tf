@@ -1,5 +1,9 @@
 resource "aws_s3_bucket" "this" {
-  region = local.region
+  depends_on = [
+    module.assert_single_kms_key,
+    module.assert_no_existing_kms_if_new,
+    module.assert_source_kms_key,
+  ]
   bucket = var.use_reserved_namespace ? format("%s-%s-%s-an", var.name, data.aws_caller_identity.current.account_id, local.region) : (
     var.append_region_suffix ? format("%s-%s", var.name, local.region) : var.name
   )
