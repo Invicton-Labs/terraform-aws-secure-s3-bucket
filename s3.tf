@@ -239,7 +239,9 @@ data "aws_iam_policy_document" "this" {
     condition {
       test     = "Null"
       variable = "s3:x-amz-server-side-encryption"
-      values   = ["false"]
+      values = [
+        false,
+      ]
     }
 
     // It's not using the right type of encryption
@@ -248,6 +250,51 @@ data "aws_iam_policy_document" "this" {
       variable = "s3:x-amz-server-side-encryption"
       values = [
         var.encryption_algorithm
+      ]
+    }
+  }
+
+  // If we're using a customer-managed KMS key, ensure that the encryption header wasn't provided without also providing the correct KMS key ID 
+  // (otherwise, it will try to use the default aws/s3 key)
+  statement {
+    sid    = "DenyKMSHeaderWithoutKeyID"
+    effect = "Deny"
+
+    // It's uploading objects that we want to prevent (if the request doesn't meet the conditions)
+    actions = [
+      "s3:PutObject",
+    ]
+
+    // Apply this statement to ALL resources in the bucket
+    resources = [
+      "${aws_s3_bucket.this.arn}/*",
+    ]
+
+    // The statement applies to EVERYTHING
+    principals {
+      type = "*"
+      identifiers = [
+        "*"
+      ]
+    }
+
+    // Trigger this deny if the encryption header is KMS AND
+    condition {
+      test     = "StringLike"
+      variable = "s3:x-amz-server-side-encryption"
+      values = [
+        "aws:kms",
+        // Catch sub-types like aws:kms:dsse
+        "aws:kms:*",
+      ]
+    }
+
+    // It's not providing a KMS key ID
+    condition {
+      test     = "Null"
+      variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+      values = [
+        true
       ]
     }
   }
