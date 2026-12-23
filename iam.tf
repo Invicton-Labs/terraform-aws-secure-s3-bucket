@@ -1,26 +1,29 @@
 locals {
   kms_iam_resource = local.uses_aws_managed_kms ? "arn:${data.aws_partition.current.partition}:kms:${local.region}:${data.aws_caller_identity.current.account_id}:key/*" : local.used_kms_key_arn
 
-  managed_kms_conditions = local.uses_aws_managed_kms ? [
-    // Ensure only the correct alias is used
-    {
-      test     = "ForAnyValue:StringEquals"
-      variable = "kms:ResourceAliases"
-      values   = ["alias/aws/s3"]
-    },
-    // Ensure it's accessed via the S3 service in the right region
-    {
-      test     = "StringEquals"
-      variable = "kms:ViaService"
-      values   = ["s3.${local.region}.${data.aws_partition.current.dns_suffix}"]
-    },
-    // Ensure it's being used for the correct bucket
-    {
-      test     = "ArnLike"
-      variable = "kms:EncryptionContext:aws:s3:arn"
-      values   = [aws_s3_bucket.this.arn, "${aws_s3_bucket.this.arn}/*"]
-    },
-  ] : []
+  managed_kms_conditions = concat(
+    [
+      // Ensure it's accessed via the S3 service in the right region
+      {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["s3.${local.region}.${data.aws_partition.current.dns_suffix}"]
+      },
+      // Ensure it's being used for the correct bucket
+      {
+        test     = "ArnLike"
+        variable = "kms:EncryptionContext:aws:s3:arn"
+        values   = [aws_s3_bucket.this.arn, "${aws_s3_bucket.this.arn}/*"]
+      },
+    ],
+    local.uses_aws_managed_kms ? [
+      // Ensure only the correct alias is used
+      {
+        test     = "ForAnyValue:StringEquals"
+        variable = "kms:ResourceAliases"
+        values   = ["alias/aws/s3"]
+      },
+  ] : [])
 }
 
 data "aws_iam_policy_document" "read" {

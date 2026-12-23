@@ -78,10 +78,6 @@ resource "aws_s3_bucket_object_lock_configuration" "this" {
   }
 }
 
-resource "terraform_data" "kms_key" {
-  triggers_replace = local.used_kms_key_arn
-}
-
 resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
   depends_on = [
     aws_s3_bucket_versioning.this
@@ -92,11 +88,10 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
     // Enable a bucket key if we're using KMS and not using DSSE (which prohibits bucket keys)
     bucket_key_enabled = local.uses_bucket_key
     // Block SSE-C encryption unless explicitly allowed.
-    blocked_encryption_types = var.allow_sse_c ? ["NONE"] : ["SSE-C"]
+    blocked_encryption_types = ["SSE-C"]
     apply_server_side_encryption_by_default {
-      sse_algorithm = var.encryption_algorithm
-      // Only specify a key if it's not the implicit AWS-managed KMS key
-      kms_master_key_id = local.use_implicit_aws_managed_kms ? null : local.used_kms_key_arn
+      sse_algorithm     = var.encryption_algorithm
+      kms_master_key_id = local.used_kms_key_arn
     }
   }
   lifecycle {
@@ -107,8 +102,31 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
       )
       error_message = "The KMS key must be in the bucket's Region unless it is the source key for a new replica."
     }
-    // Force resetting the encryption configuration if the KMS key changes.
-    replace_triggered_by = [terraform_data.kms_key]
+
+    precondition {
+      // Ensure the given KMS key is of the correct type (symmetric)
+      condition = module.kms_key_arn_provided.provided ? (
+        data.aws_kms_key.provided[0].key_spec == "SYMMETRIC_DEFAULT"
+      ) : true
+      error_message = "The `kms_key_arn` KMS key must be a SYMMETRIC_DEFAULT key."
+    }
+
+    precondition {
+      // Ensure the given KMS key has the correct usage (ENCRYPT_DECRYPT)
+      condition = module.kms_key_arn_provided.provided ? (
+        data.aws_kms_key.provided[0].key_usage == "ENCRYPT_DECRYPT"
+      ) : true
+      error_message = "The `kms_key_arn` KMS key must have ENCRYPT_DECRYPT usage."
+    }
+
+    precondition {
+      // Ensure the given key is enabled if it is being used directly for bucket encryption
+      condition = module.kms_key_arn_provided.provided ? (
+        var.create_replica_kms_key ||
+        data.aws_kms_key.provided[0].key_state == "Enabled"
+      ) : true
+      error_message = "A `kms_key_arn` KMS key used directly for bucket encryption (no replica key created) must be Enabled."
+    }
   }
 }
 
@@ -227,6 +245,7 @@ data "aws_iam_policy_document" "this" {
     actions = [
       "s3:PutObject",
       "s3:ReplicateObject",
+      "s3:UpdateObjectEncryption",
     ]
 
     // Apply this statement to ALL resources in the bucket
@@ -271,6 +290,7 @@ data "aws_iam_policy_document" "this" {
     actions = [
       "s3:PutObject",
       "s3:ReplicateObject",
+      "s3:UpdateObjectEncryption",
     ]
 
     // Apply this statement to ALL resources in the bucket
@@ -322,6 +342,7 @@ data "aws_iam_policy_document" "this" {
       actions = [
         "s3:PutObject",
         "s3:ReplicateObject",
+        "s3:UpdateObjectEncryption",
       ]
       resources = [
         "${aws_s3_bucket.this.arn}/*",

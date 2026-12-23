@@ -34,10 +34,6 @@ output "force_destroy" {
   description = "The value of the `force_destroy` input variable, or the default value if the input was `null`."
   value       = var.force_destroy
 }
-output "allow_sse_c" {
-  description = "The value of the `allow_sse_c` input variable, or the default value if the input was `null`."
-  value       = var.allow_sse_c
-}
 output "encryption_algorithm" {
   description = "The value of the `encryption_algorithm` input variable, or the default value if the input was `null`."
   value       = var.encryption_algorithm

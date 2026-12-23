@@ -46,17 +46,6 @@ variable "bucket_policy_json_documents" {
   nullable    = false
 }
 
-variable "allow_sse_c" {
-  description = "Explicitly allow server-side encryption with customer managed keys (SSE-C), which is disabled by default."
-  type        = bool
-  default     = false
-  nullable    = false
-  validation {
-    condition     = !var.allow_sse_c ? true : var.encryption_algorithm == "AES256"
-    error_message = "SSE-C can only be allowed if the encryption algorithm is AES256."
-  }
-}
-
 variable "encryption_algorithm" {
   description = "The server-side encryption algorithm to use for this bucket."
   type        = string
