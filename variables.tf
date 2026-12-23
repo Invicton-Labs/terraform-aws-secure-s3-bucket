@@ -233,7 +233,7 @@ variable "force_destroy" {
 }
 
 variable "cloudtrails" {
-  description = "The names of the CloudTrail trails that should be permitted to write to this bucket. Only relevant if KMS encryption is used."
+  description = "The CloudTrail trails that should be permitted to write to this bucket. Only relevant if KMS encryption is used."
   type = list(object({
     name       = string
     region     = optional(string)

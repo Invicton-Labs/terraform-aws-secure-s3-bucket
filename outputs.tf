@@ -144,6 +144,11 @@ output "inbound_replication_policy_json" {
   value       = data.aws_iam_policy_document.inbound_replication.json
 }
 
+output "uses_aws_managed_kms" {
+  description = "Indicates whether the bucket uses an AWS managed KMS key for encryption."
+  value       = local.uses_aws_managed_kms
+}
+
 output "kms_key_arn" {
   description = "The ARN of the KMS key that was used for the default encryption of the bucket, if any."
   value       = local.uses_aws_managed_kms ? data.aws_kms_key.default[0].arn : local.used_kms_key_arn
