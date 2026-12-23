@@ -1,13 +1,20 @@
+locals {
+  bucket_name = var.use_reserved_namespace ? format("%s-%s-%s-an", var.name, data.aws_caller_identity.current.account_id, local.region) : (
+    var.append_region_suffix ? format("%s-%s", var.name, local.region) : var.name
+  )
+  // We can determine in advance what the ARN will be.
+  // This allows us to output it so it can be used in other resources that may need to be created before the bucket can be created.
+  preconstructed_bucket_arn = "arn:${data.aws_partition.current.partition}:s3:::${local.bucket_name}"
+}
+
 resource "aws_s3_bucket" "this" {
   depends_on = [
     module.assert_single_kms_key,
     module.assert_no_existing_kms_if_new,
     module.assert_source_kms_key,
   ]
-  region = local.region
-  bucket = var.use_reserved_namespace ? format("%s-%s-%s-an", var.name, data.aws_caller_identity.current.account_id, local.region) : (
-    var.append_region_suffix ? format("%s-%s", var.name, local.region) : var.name
-  )
+  region           = local.region
+  bucket           = local.bucket_name
   bucket_namespace = var.use_reserved_namespace ? "account-regional" : "global"
   force_destroy    = var.force_destroy
   tags             = var.tags_s3_bucket

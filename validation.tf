@@ -22,3 +22,10 @@ module "assert_source_kms_key" {
   condition     = !(var.create_replica_kms_key == true && var.kms_key_arn == null)
   error_message = "If `create_replica_kms_key` is `true`, `kms_key_arn` must also be provided."
 }
+
+module "assert_preconstructed_arn_correct" {
+  source        = "Invicton-Labs/assertion/null"
+  version       = "~>0.3.0"
+  condition     = aws_s3_bucket.this.arn == local.preconstructed_bucket_arn
+  error_message = "The preconstructed ARN (${local.preconstructed_bucket_arn}) does not match the actual ARN of the created bucket (${aws_s3_bucket.this.arn})."
+}

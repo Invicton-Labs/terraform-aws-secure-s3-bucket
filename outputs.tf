@@ -103,8 +103,29 @@ output "account_id" {
   value       = data.aws_caller_identity.current.account_id
 }
 
+output "preconstructed_bucket_arn" {
+  description = "The ARN of the bucket that will be created, preconstructed based on the bucket name."
+  value       = local.preconstructed_bucket_arn
+}
+
 output "bucket" {
   description = "The `aws_s3_bucket` resource that was created."
+  // Depend on everything so the bucket doesn't get used until all related resources are created.
+  // Otherwise, concurrent actions could do things before policies, encryption, etc. are set.
+  depends_on = [
+    module.assert_single_kms_key,
+    module.assert_no_existing_kms_if_new,
+    module.assert_source_kms_key,
+    module.assert_preconstructed_arn_correct,
+    aws_s3_bucket_object_lock_configuration.this,
+    aws_s3_bucket_server_side_encryption_configuration.this,
+    aws_s3_bucket_public_access_block.this,
+    aws_s3_bucket_ownership_controls.this,
+    aws_s3_bucket_policy.this,
+    aws_s3_bucket_cors_configuration.this,
+    aws_s3_bucket_accelerate_configuration.this,
+    aws_kms_alias.this,
+  ]
   // Must exclude deprecated attributes to avoid deprecation warnings
   value = {
     for k, v in aws_s3_bucket.this :
@@ -185,6 +206,7 @@ output "complete" {
     module.assert_single_kms_key,
     module.assert_no_existing_kms_if_new,
     module.assert_source_kms_key,
+    module.assert_preconstructed_arn_correct,
     aws_s3_bucket_object_lock_configuration.this,
     aws_s3_bucket_server_side_encryption_configuration.this,
     aws_s3_bucket_public_access_block.this,
