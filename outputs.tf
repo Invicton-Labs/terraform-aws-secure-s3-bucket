@@ -146,7 +146,7 @@ output "inbound_replication_policy_json" {
 
 output "kms_key_arn" {
   description = "The ARN of the KMS key that was used for the default encryption of the bucket, if any."
-  value       = local.used_kms_key_arn
+  value       = local.uses_aws_managed_kms ? data.aws_kms_key.default[0].arn : local.used_kms_key_arn
 }
 
 output "kms_alias_name" {

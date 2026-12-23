@@ -270,30 +270,29 @@ data "aws_iam_policy_document" "this" {
       resources = [
         "${aws_s3_bucket.this.arn}/*",
       ]
-      // Trigger this deny if KMS is specified AND
+      // Deny it if a key ID was provided, AND
       condition {
-        test     = "StringLike"
-        variable = "s3:x-amz-server-side-encryption"
+        test     = "Null"
+        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
         values = [
-          "aws:kms",
-          "aws:kms:*",
+          false,
         ]
       }
       // The specified key ID doesn't match the expected one
       condition {
-        test     = "StringNotEqualsIfExists"
+        test     = "StringNotEquals"
         variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
         values = [
           local.used_kms_key_arn,
+          local.used_kms_key_id,
         ]
       }
     }
   }
 
-  // If using KMS, explicitly deny specifying a KMS key when in AWS managed mode
+  // If using KMS with the AWS default key (aws/s3), explicitly deny specifying a KMS key (should leave it blank to default)
   dynamic "statement" {
     for_each = local.uses_aws_managed_kms ? [null] : []
-
     content {
       sid    = "DenyExplicitKmsKeyInAwsManagedMode"
       effect = "Deny"
@@ -309,11 +308,21 @@ data "aws_iam_policy_document" "this" {
           "*",
         ]
       }
+      // Deny it if a key ID was provided, AND
       condition {
         test     = "Null"
         variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
         values = [
           false,
+        ]
+      }
+      // The key ID given does not match the AWS managed key
+      condition {
+        test     = "StringNotEquals"
+        variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+        values = [
+          data.aws_kms_key.default[0].arn,
+          data.aws_kms_key.default[0].id,
         ]
       }
     }
@@ -372,6 +381,7 @@ data "aws_iam_policy_document" "this" {
         variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
         values = [
           local.used_kms_key_arn,
+          local.used_kms_key_id,
         ]
       }
     }

@@ -109,6 +109,12 @@ resource "aws_kms_replica_key" "this" {
   policy                             = data.aws_iam_policy_document.kms.json
 }
 
+data "aws_kms_key" "default" {
+  count  = local.uses_aws_managed_kms ? 1 : 0
+  region = local.region
+  key_id = "alias/aws/s3"
+}
+
 locals {
   // If the encryption algorithm is not AES256, then KMS is used.
   uses_kms = var.encryption_algorithm != "AES256"
@@ -128,6 +134,9 @@ locals {
       // Otherwise, if a replica KMS key is created, use its ARN.
       var.create_replica_kms_key ? aws_kms_replica_key.this[0].arn : var.kms_key_arn
     )
+  )
+  used_kms_key_id = local.used_kms_key_arn == null ? null : (
+    split("/", local.used_kms_key_arn)[1]
   )
 
   // Only allow using a bucket key if KMS is used and the encryption algorithm is not aws:kms:dsse
