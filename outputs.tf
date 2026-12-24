@@ -23,15 +23,20 @@ output "mfa_delete_serial_number" {
 }
 output "mfa_delete_token_code" {
   description = "The value of the `mfa_delete_token_code` input variable."
+  sensitive   = true
   value       = var.mfa_delete_token_code
 }
-output "object_lock_enabled" {
-  description = "The value of the `object_lock_enabled` input variable, or the default value if the input was `null`."
-  value       = var.object_lock_enabled
+output "object_lock_config" {
+  description = "The value of the `object_lock_config` input variable."
+  value       = var.object_lock_config
 }
 output "force_destroy" {
   description = "The value of the `force_destroy` input variable, or the default value if the input was `null`."
   value       = var.force_destroy
+}
+output "encryption_algorithm" {
+  description = "The value of the `encryption_algorithm` input variable, or the default value if the input was `null`."
+  value       = var.encryption_algorithm
 }
 output "create_new_kms_key" {
   description = "The value of the `create_new_kms_key` input variable, or the default value if the input was `null`."
@@ -77,9 +82,9 @@ output "append_region_suffix" {
   description = "The value of the `append_region_suffix` input variable, or the default value if the input was `null`."
   value       = var.append_region_suffix
 }
-output "force_allow_cloudtrail_digest" {
-  description = "The value of the `force_allow_cloudtrail_digest` input variable, or the default value if the input was `null`."
-  value       = var.force_allow_cloudtrail_digest
+output "cloudtrails" {
+  description = "The value of the `cloudtrails` input variable, or the default value if the input was `null`."
+  value       = var.cloudtrails
 }
 output "tags_s3_bucket" {
   description = "The value of the `tags_s3_bucket` input variable."
@@ -98,8 +103,34 @@ output "account_id" {
   value       = data.aws_caller_identity.current.account_id
 }
 
+output "preconstructed_bucket_arn" {
+  description = "The ARN of the bucket that will be created, preconstructed based on the bucket name."
+  value       = local.preconstructed_bucket_arn
+}
+
+output "preconstructed_bucket_id" {
+  description = "The ID of the bucket that will be created, preconstructed based on the bucket name."
+  value       = local.bucket_name
+}
+
 output "bucket" {
   description = "The `aws_s3_bucket` resource that was created."
+  // Depend on everything so the bucket doesn't get used until all related resources are created.
+  // Otherwise, concurrent actions could do things before policies, encryption, etc. are set.
+  depends_on = [
+    module.assert_single_kms_key,
+    module.assert_no_existing_kms_if_new,
+    module.assert_source_kms_key,
+    module.assert_preconstructed_arn_correct,
+    aws_s3_bucket_object_lock_configuration.this,
+    aws_s3_bucket_server_side_encryption_configuration.this,
+    aws_s3_bucket_public_access_block.this,
+    aws_s3_bucket_ownership_controls.this,
+    aws_s3_bucket_policy.this,
+    aws_s3_bucket_cors_configuration.this,
+    aws_s3_bucket_accelerate_configuration.this,
+    aws_kms_alias.this,
+  ]
   // Must exclude deprecated attributes to avoid deprecation warnings
   value = {
     for k, v in aws_s3_bucket.this :
@@ -127,12 +158,45 @@ output "bucket" {
 
 output "outbound_replication_policy_json" {
   description = "A JSON policy that grants permission to replicate objects out of this bucket."
-  value       = data.aws_iam_policy_document.outbound_replication.json
+  depends_on = [
+    module.assert_single_kms_key,
+    module.assert_no_existing_kms_if_new,
+    module.assert_source_kms_key,
+    module.assert_preconstructed_arn_correct,
+    aws_s3_bucket_object_lock_configuration.this,
+    aws_s3_bucket_server_side_encryption_configuration.this,
+    aws_s3_bucket_public_access_block.this,
+    aws_s3_bucket_ownership_controls.this,
+    aws_s3_bucket_policy.this,
+    aws_s3_bucket_cors_configuration.this,
+    aws_s3_bucket_accelerate_configuration.this,
+    aws_kms_alias.this,
+  ]
+  value = data.aws_iam_policy_document.outbound_replication.json
 }
 
 output "inbound_replication_policy_json" {
   description = "A JSON policy that grants permission to replicate objects into this bucket."
-  value       = data.aws_iam_policy_document.inbound_replication.json
+  depends_on = [
+    module.assert_single_kms_key,
+    module.assert_no_existing_kms_if_new,
+    module.assert_source_kms_key,
+    module.assert_preconstructed_arn_correct,
+    aws_s3_bucket_object_lock_configuration.this,
+    aws_s3_bucket_server_side_encryption_configuration.this,
+    aws_s3_bucket_public_access_block.this,
+    aws_s3_bucket_ownership_controls.this,
+    aws_s3_bucket_policy.this,
+    aws_s3_bucket_cors_configuration.this,
+    aws_s3_bucket_accelerate_configuration.this,
+    aws_kms_alias.this,
+  ]
+  value = data.aws_iam_policy_document.inbound_replication.json
+}
+
+output "uses_aws_managed_kms" {
+  description = "Indicates whether the bucket uses an AWS managed KMS key for encryption."
+  value       = local.uses_aws_managed_kms
 }
 
 output "kms_key_arn" {
@@ -157,22 +221,75 @@ output "bucket_arn_placeholder" {
 
 output "bucket_write_policy_document" {
   description = "An IAM policy document that grants permissions to write objects to the bucket."
-  value       = data.aws_iam_policy_document.write.json
+  depends_on = [
+    module.assert_single_kms_key,
+    module.assert_no_existing_kms_if_new,
+    module.assert_source_kms_key,
+    module.assert_preconstructed_arn_correct,
+    aws_s3_bucket_object_lock_configuration.this,
+    aws_s3_bucket_server_side_encryption_configuration.this,
+    aws_s3_bucket_public_access_block.this,
+    aws_s3_bucket_ownership_controls.this,
+    aws_s3_bucket_policy.this,
+    aws_s3_bucket_cors_configuration.this,
+    aws_s3_bucket_accelerate_configuration.this,
+    aws_kms_alias.this,
+  ]
+  value = data.aws_iam_policy_document.write.json
 }
 
 output "bucket_delete_policy_document" {
   description = "An IAM policy document that grants permissions to delete objects (only current versions) from the bucket."
-  value       = data.aws_iam_policy_document.delete.json
+  depends_on = [
+    module.assert_single_kms_key,
+    module.assert_no_existing_kms_if_new,
+    module.assert_source_kms_key,
+    module.assert_preconstructed_arn_correct,
+    aws_s3_bucket_object_lock_configuration.this,
+    aws_s3_bucket_server_side_encryption_configuration.this,
+    aws_s3_bucket_public_access_block.this,
+    aws_s3_bucket_ownership_controls.this,
+    aws_s3_bucket_policy.this,
+    aws_s3_bucket_cors_configuration.this,
+    aws_s3_bucket_accelerate_configuration.this,
+    aws_kms_alias.this,
+  ]
+  value = data.aws_iam_policy_document.delete.json
 }
 
 output "bucket_read_policy_document" {
   description = "An IAM policy document that grants permissions to list and read all objects in the bucket, along with their versions, attributes, and tags."
-  value       = data.aws_iam_policy_document.read.json
+  depends_on = [
+    module.assert_single_kms_key,
+    module.assert_no_existing_kms_if_new,
+    module.assert_source_kms_key,
+    module.assert_preconstructed_arn_correct,
+    aws_s3_bucket_object_lock_configuration.this,
+    aws_s3_bucket_server_side_encryption_configuration.this,
+    aws_s3_bucket_public_access_block.this,
+    aws_s3_bucket_ownership_controls.this,
+    aws_s3_bucket_policy.this,
+    aws_s3_bucket_cors_configuration.this,
+    aws_s3_bucket_accelerate_configuration.this,
+    aws_kms_alias.this,
+  ]
+  value = data.aws_iam_policy_document.read.json
 }
 
 output "complete" {
   depends_on = [
-    aws_s3_bucket_accelerate_configuration.this
+    module.assert_single_kms_key,
+    module.assert_no_existing_kms_if_new,
+    module.assert_source_kms_key,
+    module.assert_preconstructed_arn_correct,
+    aws_s3_bucket_object_lock_configuration.this,
+    aws_s3_bucket_server_side_encryption_configuration.this,
+    aws_s3_bucket_public_access_block.this,
+    aws_s3_bucket_ownership_controls.this,
+    aws_s3_bucket_policy.this,
+    aws_s3_bucket_cors_configuration.this,
+    aws_s3_bucket_accelerate_configuration.this,
+    aws_kms_alias.this,
   ]
   description = "Always `true`, but doesn't return until everything in this module has been applied."
   value       = true
