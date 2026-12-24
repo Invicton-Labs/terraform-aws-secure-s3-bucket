@@ -59,7 +59,7 @@ variable "encryption_algorithm" {
 }
 
 variable "kms_key_arn" {
-  description = "The ARN of the KMS key to use for this bucket. If not provided, AES256 encryption will be enforced instead."
+  description = "The ARN of the KMS key to use for this bucket."
   type        = string
   default     = null
   nullable    = true
