@@ -24,17 +24,7 @@ resource "terraform_data" "mfa_delete_serial_number" {
   input = var.mfa_delete_serial_number
 }
 
-module "assert_mfa_delete_parameters" {
-  source        = "Invicton-Labs/assertion/null"
-  version       = "~>0.2.8"
-  condition     = var.mfa_delete_enabled ? (var.mfa_delete_serial_number != null && var.mfa_delete_token_code != null) : true
-  error_message = "If the `mfa_delete_enabled` variable is `true`, both the `mfa_delete_serial_number` and `mfa_delete_token_code` variables must be provided."
-}
-
 resource "aws_s3_bucket_versioning" "this" {
-  depends_on = [
-    module.assert_mfa_delete_parameters
-  ]
   region = local.region
   bucket = aws_s3_bucket.this.id
   versioning_configuration {

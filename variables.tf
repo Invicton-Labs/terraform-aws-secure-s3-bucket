@@ -22,6 +22,10 @@ variable "mfa_delete_enabled" {
   type        = bool
   default     = false
   nullable    = false
+  validation {
+    condition     = !var.mfa_delete_enabled ? true : (var.mfa_delete_serial_number != null && var.mfa_delete_token_code != null)
+    error_message = "If `mfa_delete_enabled` is `true`, both `mfa_delete_serial_number` and `mfa_delete_token_code` must be provided."
+  }
 }
 
 variable "mfa_delete_serial_number" {
