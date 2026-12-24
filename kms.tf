@@ -39,7 +39,7 @@ data "aws_iam_policy_document" "kms" {
       condition {
         test     = "StringEquals"
         variable = "aws:SourceArn"
-        values   = values(local.cloudtrail_arns)
+        values   = local.cloudtrail_arns
       }
     }
   }
@@ -65,7 +65,7 @@ data "aws_iam_policy_document" "kms" {
       condition {
         test     = "StringEquals"
         variable = "aws:SourceArn"
-        values   = values(local.cloudtrail_arns)
+        values   = local.cloudtrail_arns
       }
       condition {
         test     = "StringLike"

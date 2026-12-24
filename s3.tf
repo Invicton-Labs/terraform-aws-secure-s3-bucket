@@ -194,16 +194,16 @@ data "aws_iam_policy_document" "this" {
       condition {
         test     = "StringEquals"
         variable = "aws:SourceArn"
-        values   = values(local.cloudtrail_arns)
+        values   = local.cloudtrail_arns
       }
     }
   }
 
   // Allow CloudTrail to put objects
   dynamic "statement" {
-    for_each = var.cloudtrails
+    for_each = local.cloudtrails
     content {
-      sid    = "AWSCloudTrailWrite"
+      sid    = "AWSCloudTrailWrite-${statement.value.id}"
       effect = "Allow"
       actions = [
         "s3:PutObject",
@@ -228,7 +228,7 @@ data "aws_iam_policy_document" "this" {
         test     = "StringEquals"
         variable = "aws:SourceArn"
         values = [
-          local.cloudtrail_arns[statement.value.name]
+          statement.value.arn
         ]
       }
     }
