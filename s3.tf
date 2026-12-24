@@ -194,14 +194,14 @@ data "aws_iam_policy_document" "this" {
       condition {
         test     = "StringEquals"
         variable = "aws:SourceArn"
-        values   = local.cloudtrail_arns
+        values   = values(local.cloudtrail_arns)
       }
     }
   }
 
   // Allow CloudTrail to put objects
   dynamic "statement" {
-    for_each = length(local.cloudtrail_arns) > 0 ? [null] : []
+    for_each = var.cloudtrails
     content {
       sid    = "AWSCloudTrailWrite"
       effect = "Allow"
@@ -209,8 +209,7 @@ data "aws_iam_policy_document" "this" {
         "s3:PutObject",
       ]
       resources = [
-        for cloudtrail in var.cloudtrails :
-        "${aws_s3_bucket.this.arn}/${cloudtrail.s3_prefix != null ? "${cloudtrail.s3_prefix}/" : ""}AWSLogs/${data.aws_caller_identity.current.account_id}/*"
+        "${aws_s3_bucket.this.arn}/${statement.value.s3_prefix != null && statement.value.s3_prefix != "" ? "${statement.value.s3_prefix}/" : ""}AWSLogs/${data.aws_caller_identity.current.account_id}/*"
       ]
       principals {
         type = "Service"
@@ -228,7 +227,9 @@ data "aws_iam_policy_document" "this" {
       condition {
         test     = "StringEquals"
         variable = "aws:SourceArn"
-        values   = local.cloudtrail_arns
+        values = [
+          local.cloudtrail_arns[statement.value.name]
+        ]
       }
     }
   }

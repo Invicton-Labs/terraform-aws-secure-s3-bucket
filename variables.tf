@@ -64,8 +64,8 @@ variable "kms_key_arn" {
   default     = null
   nullable    = true
   validation {
-    condition     = var.kms_key_arn == null ? true : var.encryption_algorithm != "AES256"
-    error_message = "You cannot provide a KMS key ARN if the `AES256` encryption algorithm is being used."
+    condition     = var.kms_key_arn == null ? true : !contains(local.non_kms_encryption_algorithms, var.encryption_algorithm)
+    error_message = "You cannot provide a KMS key ARN if a non-KMS encryption algorithm (${join(", ", local.non_kms_encryption_algorithms)}) is being used."
   }
   validation {
     condition = var.kms_key_arn == null ? true : can(regex(
@@ -88,8 +88,8 @@ variable "create_new_kms_key" {
   default     = false
   nullable    = false
   validation {
-    condition     = !var.create_new_kms_key ? true : var.encryption_algorithm != "AES256"
-    error_message = "You cannot create a new KMS key if the `AES256` encryption algorithm is being used."
+    condition     = !var.create_new_kms_key ? true : !contains(local.non_kms_encryption_algorithms, var.encryption_algorithm)
+    error_message = "You cannot create a new KMS key if a non-KMS encryption algorithm (${join(", ", local.non_kms_encryption_algorithms)}) is being used."
   }
   validation {
     condition     = !var.create_new_kms_key ? true : !module.kms_key_arn_provided.provided
@@ -103,8 +103,8 @@ variable "create_replica_kms_key" {
   default     = false
   nullable    = false
   validation {
-    condition     = !var.create_replica_kms_key ? true : var.encryption_algorithm != "AES256"
-    error_message = "You cannot create a replica KMS key if the `AES256` encryption algorithm is being used."
+    condition     = !var.create_replica_kms_key ? true : !contains(local.non_kms_encryption_algorithms, var.encryption_algorithm)
+    error_message = "You cannot create a replica KMS key if a non-KMS encryption algorithm (${join(", ", local.non_kms_encryption_algorithms)}) is being used."
   }
   validation {
     condition     = !var.create_replica_kms_key ? true : module.kms_key_arn_provided.provided
@@ -241,24 +241,20 @@ variable "cloudtrails" {
   default  = []
   nullable = false
   validation {
-    condition     = length(var.cloudtrails) == 0 || var.encryption_algorithm == "AES256" || module.kms_key_arn_provided.provided || var.create_new_kms_key || var.create_replica_kms_key
+    condition     = length(var.cloudtrails) == 0 || !local.uses_aws_managed_kms
     error_message = "Cloudtrails cannot be specified if SSE-KMS is used with an AWS-managed key. `kms_key_arn`, `create_new_kms_key`, or `create_replica_kms_key` must be specified."
   }
 }
-
-// TODO: remove
-# variable "force_allow_cloudtrail_digest" {
-#   description = "Whether to allow AES256 (AWS-managed key) encryption for paths checked by CloudTrail digest writers. Even when a bucket and a CloudTrail are both set to use KMS encryption, digests are still written using AWS-managed key AES256 encryption. This variable only has an effect when the `kms_key_id` variable is provided and not `null`."
-#   type        = bool
-#   default     = false
-#   nullable    = false
-# }
 
 variable "enable_shield_drt_access" {
   description = "Whether to add a policy for Shield Advanced DRT access. If the `aws_shield_drt_access_log_bucket_association` resource is used for this bucket, it will modify the bucket policy. This variable causes the same policy to be added, preventing them from conflicting."
   type        = bool
   default     = false
   nullable    = false
+  validation {
+    condition     = !var.enable_shield_drt_access ? true : contains(local.non_kms_encryption_algorithms, var.encryption_algorithm)
+    error_message = "Shield Advanced DRT access cannot be enabled if KMS encryption is used. AWS will not be able to read the files."
+  }
 }
 
 variable "cors_rules" {
